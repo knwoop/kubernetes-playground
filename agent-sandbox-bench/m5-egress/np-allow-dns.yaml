@@ -1,4 +1,6 @@
-# DNS: node-local DNS cache and kube-dns.
+# DNS. On Dataplane V2 the node-local DNS address 169.254.20.10 is redirected to the
+# node-local-dns Pods, so the rule must select those Pods (an ipBlock would not match).
+# The ipBlock entry is kept to show it alone is not enough (see the m1 finding).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -11,12 +13,10 @@ spec:
   egress:
   - to:
     - ipBlock: {cidr: 169.254.20.10/32}
-    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
-  - to:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: kube-system
       podSelector:
-        matchLabels:
-          k8s-app: kube-dns
+        matchExpressions:
+        - {key: k8s-app, operator: In, values: [node-local-dns, kube-dns]}
     ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
