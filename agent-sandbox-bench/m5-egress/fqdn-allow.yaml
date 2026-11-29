@@ -1,0 +1,18 @@
+# FQDN allowlist (GKE FQDNNetworkPolicy, enforced at L3/L4 from cluster DNS answers).
+apiVersion: networking.gke.io/v1alpha1
+kind: FQDNNetworkPolicy
+metadata:
+  name: allow-fqdn
+  namespace: bench-m5
+spec:
+  podSelector:
+    matchLabels: {bench/policy: custom}
+  egress:
+  - matches:
+    - name: github.com
+    - name: codeload.github.com
+    - name: pypi.org
+    - name: files.pythonhosted.org
+    - pattern: "*.githubusercontent.com"
+    ports:
+    - {protocol: TCP, port: 443}

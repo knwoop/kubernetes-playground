@@ -2,6 +2,9 @@
 # Measurement 5: egress deny.
 #   run.sh ipblock : baseline (Managed policy) vs default deny + ipBlock allowlist,
 #                    and default deny without a DNS rule. Writes results/m5-ipblock.txt.
+#   run.sh fqdn    : default deny + DNS + FQDNNetworkPolicy, with cluster DNS and with public DNS.
+#                    Runs only when every node is newer than results/fqdn-enabled-at.txt
+#                    (exit 3 otherwise). Writes results/m5-fqdn.txt.
 # Denials are confirmed with network policy logging (jsonPayload.disposition="deny").
 # curl exit codes: 6 = could not resolve, 7 = refused, 28 = timeout.
 set -euo pipefail
@@ -117,10 +120,71 @@ run_ipblock() {
   cat "$out"
 }
 
+run_fqdn() {
+  local out="$RES/m5-fqdn.txt" enabled old pod since
+  enabled=$(cat "$RES/fqdn-enabled-at.txt" 2>/dev/null) || { echo "results/fqdn-enabled-at.txt missing" >&2; exit 1; }
+  old=$(kubectl get nodes -o json | jq -r --arg t "$enabled" \
+    '.items[] | select(.metadata.creationTimestamp <= $t) | .metadata.name')
+  if [[ -n "$old" ]]; then
+    echo "nodes older than FQDN enablement ($enabled) remain; run again later:" >&2
+    echo "$old" >&2
+    exit 3
+  fi
+  read -r fo_name fo_ip < <(fastly_other)
+  fo="https://$fo_name"
+  setup
+  {
+    env_header "m5 egress: FQDN"
+    echo "# how: same curl as ipblock; default deny + DNS rule + FQDNNetworkPolicy (no ipBlock allowlist)"
+    echo "# fastly other name: $fo_name (resolved locally to $fo_ip)"
+    echo
+    echo "## row 4: --enable-fqdn-network-policy at $enabled; checked at $(date -u +%FT%TZ)"
+    echo "every node newer than enablement: yes"
+    kubectl get nodes -o json | jq -r '.items[] | "  node \(.metadata.name) created \(.metadata.creationTimestamp)"'
+    echo "oldest node created $(( ($(kubectl get nodes -o json | jq '[.items[].metadata.creationTimestamp | fromdate] | min') - $(jq -rn --arg t "$enabled" '$t | fromdate')) / 60 )) min after enablement"
+  } >"$out"
+
+  kubectl -n "$NS" delete networkpolicy allow-ipblock --ignore-not-found
+  kubectl apply -f "$HERE/np-default-deny.yaml" -f "$HERE/np-allow-dns.yaml" \
+    -f "$HERE/np-allow-public-dns.yaml" -f "$HERE/fqdn-allow.yaml"
+  sleep 15
+  since=$(date -u +%FT%TZ)
+
+  # rows 1-2: cluster DNS
+  pod=$(claim m5-fqdn egress)
+  {
+    echo
+    echo "## rows 1-2: default deny + FQDN, dnsPolicy ClusterFirst"
+    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    reach "$pod" "${ALLOWED[@]}" "${DENIED[@]}" "$fo"
+  } >>"$out"
+  kubectl -n "$NS" delete sandboxclaim m5-fqdn --wait=false >/dev/null
+
+  # row 3: public DNS
+  pod=$(claim m5-fqdn-public-dns egress-public-dns)
+  {
+    echo
+    echo "## row 3: default deny + FQDN, DNS 8.8.8.8 / 1.1.1.1 (outside the cluster)"
+    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    reach "$pod" "${ALLOWED[@]}"
+  } >>"$out"
+  kubectl -n "$NS" delete sandboxclaim m5-fqdn-public-dns --wait=false >/dev/null
+
+  echo "waiting 120 s for policy-action logs" >&2
+  sleep 120
+  {
+    echo
+    echo "## deny log (policy-action, disposition=deny, src namespace $NS, since $since)"
+    deny_log_counts "$since" || echo "  log query failed"
+  } >>"$out"
+  cat "$out"
+}
+
 case "$MODE" in
   ipblock) run_ipblock ;;
+  fqdn) run_fqdn ;;
   *)
-    echo "usage: $0 ipblock" >&2
+    echo "usage: $0 ipblock|fqdn" >&2
     exit 2
     ;;
 esac

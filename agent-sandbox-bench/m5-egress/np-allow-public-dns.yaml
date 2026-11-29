@@ -1,0 +1,15 @@
+# DNS to the public resolvers the controller would otherwise inject (8.8.8.8, 1.1.1.1).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-public-dns
+  namespace: bench-m5
+spec:
+  podSelector:
+    matchLabels: {bench/dns: public}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock: {cidr: 8.8.8.8/32}
+    - ipBlock: {cidr: 1.1.1.1/32}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
