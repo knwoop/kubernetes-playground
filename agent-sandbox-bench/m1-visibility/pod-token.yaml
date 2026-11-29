@@ -1,0 +1,34 @@
+# Plain gVisor Pod with the service account token mounted. The secure-sandbox policy only
+# matches Sandbox objects, so this Pod is admitted; it shows what the token mount exposes.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: probe-token
+  namespace: bench-m1
+  labels: {app: probe-token}
+spec:
+  runtimeClassName: gvisor
+  serviceAccountName: probe-sa
+  automountServiceAccountToken: true
+  nodeSelector:
+    sandbox.gke.io/runtime: gvisor
+  tolerations:
+  - key: sandbox.gke.io/runtime
+    operator: Equal
+    value: gvisor
+    effect: NoSchedule
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    runAsGroup: 101
+  containers:
+  - name: probe
+    image: curlimages/curl:8.11.1
+    command: ["sleep", "infinity"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: 250m, memory: 256Mi}

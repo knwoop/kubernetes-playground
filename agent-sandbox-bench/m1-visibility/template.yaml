@@ -1,0 +1,120 @@
+# Measurement 1 templates. Both satisfy the secure-sandbox ValidatingAdmissionPolicy.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: probe-sa
+  namespace: bench-m1
+automountServiceAccountToken: false
+---
+# probe: default Managed network policy (public internet only, no metadata server, no cluster DNS).
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: probe
+  namespace: bench-m1
+spec:
+  podTemplate:
+    spec:
+      runtimeClassName: gvisor
+      serviceAccountName: probe-sa
+      automountServiceAccountToken: false
+      nodeSelector:
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+      - key: sandbox.gke.io/runtime
+        operator: Equal
+        value: gvisor
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: probe
+        image: curlimages/curl:8.11.1
+        command: ["sleep", "infinity"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits: {cpu: 250m, memory: 256Mi}
+---
+# probe-metadata: custom policy that re-allows the router, the internet, node-local DNS
+# and the GKE metadata server, so Workload Identity can be exercised.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: probe-metadata
+  namespace: bench-m1
+spec:
+  podTemplate:
+    spec:
+      dnsPolicy: ClusterFirst
+      runtimeClassName: gvisor
+      serviceAccountName: probe-sa
+      automountServiceAccountToken: false
+      nodeSelector:
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+      - key: sandbox.gke.io/runtime
+        operator: Equal
+        value: gvisor
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: probe
+        image: curlimages/curl:8.11.1
+        command: ["sleep", "infinity"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits: {cpu: 250m, memory: 256Mi}
+  networkPolicy:
+    ingress:
+    - from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: agent-sandbox-system
+        podSelector:
+          matchLabels:
+            app: sandbox-router
+    egress:
+    - to:
+      - ipBlock:
+          cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+    - to:
+      - ipBlock: {cidr: 169.254.169.254/32}
+      ports: [{protocol: TCP, port: 80}]
+    - to:
+      - ipBlock: {cidr: 169.254.169.252/32}
+      ports: [{protocol: TCP, port: 988}]
+    - to:
+      - ipBlock: {cidr: 169.254.20.10/32}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: probe
+  namespace: bench-m1
+spec:
+  replicas: 0
+  sandboxTemplateRef: {name: probe}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: probe-metadata
+  namespace: bench-m1
+spec:
+  replicas: 0
+  sandboxTemplateRef: {name: probe-metadata}
