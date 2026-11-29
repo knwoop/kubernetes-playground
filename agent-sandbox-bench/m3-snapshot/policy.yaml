@@ -1,0 +1,16 @@
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotPolicy
+metadata:
+  name: bench
+  namespace: bench-m3
+spec:
+  storageConfigName: bench-snapshots
+  selector:
+    matchLabels: {bench/snapshot: "true"}
+  snapshotScope: whole-pod
+  triggerConfig:
+    type: manual
+    postCheckpoint: resume
+  snapshotGroupingRules:
+    groupByLabelValue:
+      labels: [agents.x-k8s.io/sandbox-name-hash]
