@@ -1,0 +1,3 @@
+# Raw measurement output, generated manifests and the bench kubeconfig.
+results/
+.envrc
