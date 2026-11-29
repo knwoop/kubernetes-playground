@@ -1,0 +1,12 @@
+# Copy to .envrc (git-ignored) and run `direnv allow`.
+# Nothing here is a secret, but the project ID must never be committed.
+export GCP_PROJECT_ID="$(gcloud config get-value project 2>/dev/null)"
+export GKE_LOCATION=asia-northeast1
+export BENCH_CLUSTER=sandbox-bench
+export BENCH_GKE_VERSION=1.37.2-gke.1606000
+export AGENT_SANDBOX_VERSION=v1.0.12
+# Bucket names are global; derive one from the project so it does not collide.
+export BENCH_BUCKET="${GCP_PROJECT_ID}-sandbox-bench"
+# Local path to the probe script (it is not part of this repo).
+export PROBE_SCRIPT=/path/to/probe.sh
+export RESULTS_DIR=./results
