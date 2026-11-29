@@ -97,8 +97,15 @@ spec:
     - to:
       - ipBlock: {cidr: 169.254.169.252/32}
       ports: [{protocol: TCP, port: 988}]
+    # DNS: on Dataplane V2 the node-local DNS address 169.254.20.10 is redirected to the
+    # node-local-dns Pods, so an ipBlock does not match; allow the DNS Pods instead.
     - to:
-      - ipBlock: {cidr: 169.254.20.10/32}
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchExpressions:
+          - {key: k8s-app, operator: In, values: [node-local-dns, kube-dns]}
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
 ---
 apiVersion: extensions.agents.x-k8s.io/v1beta1

@@ -4,7 +4,11 @@
 M=http://169.254.169.254/computeMetadata/v1
 H='Metadata-Flavor: Google'
 t=/tmp/m1.$$
-st() { curl -s -m 10 -o "$t" -w '%{http_code}' -H "$H" "$1" 2>/dev/null || echo unreachable; }
+st() { # HTTP status, or curl's exit code when no response arrived (6 resolve, 7 refused, 28 timeout)
+  c=$(curl -s -m 10 -o "$t" -w '%{http_code}' -H "$H" "$1" 2>/dev/null)
+  e=$?
+  [ "$e" = 0 ] && echo "$c" || echo "none(curl-exit-$e)"
+}
 
 s=$(st "$M/instance/service-accounts/default/email")
 echo "email: status=$s length=$(wc -c <"$t" 2>/dev/null | tr -d ' ') svc.id.goog=$(grep -q 'svc\.id\.goog$' "$t" 2>/dev/null && echo yes || echo no) iam.gserviceaccount.com=$(grep -q 'iam\.gserviceaccount\.com$' "$t" 2>/dev/null && echo yes || echo no)"
@@ -18,7 +22,9 @@ echo "token: status=$s token_type=$(sed -n 's/.*"token_type" *: *"\([^"]*\)".*/\
 
 if [ -n "$tok" ]; then
   s=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" \
-    "https://storage.googleapis.com/storage/v1/b/$BUCKET/o" 2>/dev/null || echo unreachable)
+    "https://storage.googleapis.com/storage/v1/b/$BUCKET/o" 2>/dev/null)
+  e=$?
+  [ "$e" = 0 ] || s="none(curl-exit-$e)"
   echo "storage objects.list on bench bucket: status=$s"
 else
   echo "storage objects.list on bench bucket: skipped (no token)"

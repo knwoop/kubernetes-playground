@@ -97,6 +97,15 @@ kubectl -n "$NS" delete pod probe-token --wait=false
 } >"$RES/m1-vap.txt"
 
 # --- 5 and 6: metadata server allowed ---
+num=$(gcloud projects describe "$GCP_PROJECT_ID" --format 'value(projectNumber)')
+member="principal://iam.googleapis.com/projects/$num/locations/global/workloadIdentityPools/$GCP_PROJECT_ID.svc.id.goog/subject/ns/$NS/sa/probe-sa"
+# Row 5 needs the KSA without access: drop the binding a previous run may have left.
+if gcloud storage buckets get-iam-policy "gs://$BENCH_BUCKET" --project "$GCP_PROJECT_ID" --format json |
+  jq -e --arg m "$member" 'any(.bindings[]?; .members | index($m))' >/dev/null; then
+  gcloud storage buckets remove-iam-policy-binding "gs://$BENCH_BUCKET" --project "$GCP_PROJECT_ID" \
+    --member "$member" --role roles/storage.objectViewer >/dev/null
+  sleep 120
+fi
 pod=$(claim m1-metadata probe-metadata)
 {
   echo
@@ -105,8 +114,6 @@ pod=$(claim m1-metadata probe-metadata)
 } >>"$RES/m1-metadata.txt"
 
 if [[ "${CONFIRM_IAM:-}" == yes ]]; then
-  num=$(gcloud projects describe "$GCP_PROJECT_ID" --format 'value(projectNumber)')
-  member="principal://iam.googleapis.com/projects/$num/locations/global/workloadIdentityPools/$GCP_PROJECT_ID.svc.id.goog/subject/ns/$NS/sa/probe-sa"
   gcloud storage buckets add-iam-policy-binding "gs://$BENCH_BUCKET" --project "$GCP_PROJECT_ID" \
     --member "$member" --role roles/storage.objectViewer >/dev/null
   sleep 120
