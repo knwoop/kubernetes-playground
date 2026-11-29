@@ -1,0 +1,22 @@
+# DNS: node-local DNS cache and kube-dns.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: bench-m5
+spec:
+  podSelector:
+    matchLabels: {bench/policy: custom}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock: {cidr: 169.254.20.10/32}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]

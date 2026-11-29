@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Measurement 5: egress deny.
+#   run.sh ipblock : baseline (Managed policy) vs default deny + ipBlock allowlist,
+#                    and default deny without a DNS rule. Writes results/m5-ipblock.txt.
+# Denials are confirmed with network policy logging (jsonPayload.disposition="deny").
+# curl exit codes: 6 = could not resolve, 7 = refused, 28 = timeout.
+set -euo pipefail
+# shellcheck source=SCRIPTDIR/../bin/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../bin/lib.sh"
+require_env GCP_PROJECT_ID GKE_LOCATION BENCH_CLUSTER
+
+HERE="$BENCH_DIR/m5-egress"
+RES="$(results_dir)"
+NS=bench-m5
+MODE="${1:-}"
+get_credentials
+
+ALLOWED=(https://github.com https://codeload.github.com https://pypi.org/simple/ https://files.pythonhosted.org)
+DENIED=(https://example.com https://www.google.com http://169.254.169.254)
+
+# A name on Fastly's shared 151.101.0.0/16 that is not PyPI (resolved now, recorded with its IP).
+fastly_other() {
+  local h ip
+  for h in www.python.org www.fastly.com www.reddit.com www.theguardian.com; do
+    ip=$(python3 -c 'import socket,sys;print(socket.gethostbyname(sys.argv[1]))' "$h" 2>/dev/null || true)
+    if [[ "$ip" == 151.101.* ]]; then
+      echo "$h $ip"
+      return
+    fi
+  done
+  echo "none -"
+}
+
+claim() { # claim <name> <pool>
+  # shellcheck disable=SC2016 # envsubst takes the literal variable list
+  CLAIM="$1" POOL="$2" envsubst_apply "$HERE/claim.yaml" '${CLAIM} ${POOL}' >/dev/null
+  wait_claim_pod "$NS" "$1" 900
+}
+
+reach() { # reach <pod> <url>...
+  local pod="$1"
+  shift
+  kubectl -n "$NS" exec -i "$pod" -- sh -s -- "$@" <"$HERE/reach.sh"
+}
+
+deny_log_counts() { # deny_log_counts <since RFC3339>
+  gcloud logging read --project "$GCP_PROJECT_ID" --freshness 1h --format json \
+    "logName=\"projects/$GCP_PROJECT_ID/logs/policy-action\" AND jsonPayload.disposition=\"deny\" AND jsonPayload.src.pod_namespace=\"$NS\" AND timestamp>=\"$1\"" |
+    jq -r 'group_by("\(.jsonPayload.dest.ip):\(.jsonPayload.dest.port)/\(.jsonPayload.connection.protocol)")
+      | map("  \(.[0].jsonPayload.dest.ip):\(.[0].jsonPayload.dest.port) \(.[0].jsonPayload.connection.protocol) deny_entries=\(length)") | .[]'
+}
+
+setup() {
+  kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply -f "$HERE/networklogging.yaml"
+  kubectl apply -f "$HERE/template.yaml"
+}
+
+run_ipblock() {
+  local out="$RES/m5-ipblock.txt" pod fo since
+  read -r fo_name fo_ip < <(fastly_other)
+  fo="https://$fo_name"
+  setup
+  {
+    env_header "m5 egress: ipBlock"
+    echo "# how: curl -sS -o /dev/null -w '%{http_code} %{remote_ip} %{time_total}' --max-time 10 from inside the sandbox"
+    echo "# fastly other name: $fo_name (resolved locally to $fo_ip)"
+  } >"$out"
+
+  # rows 1 and 2: baseline
+  pod=$(claim m5-baseline baseline)
+  {
+    echo
+    echo "## rows 1-2: baseline (Managed default policy)"
+    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    reach "$pod" "${ALLOWED[@]}" "${DENIED[@]}" "$fo"
+  } >>"$out"
+  kubectl -n "$NS" delete sandboxclaim m5-baseline --wait=false >/dev/null
+
+  # row 6: default deny, no DNS rule
+  kubectl apply -f "$HERE/np-default-deny.yaml"
+  kubectl -n "$NS" delete networkpolicy allow-dns allow-ipblock --ignore-not-found
+  pod=$(claim m5-egress egress)
+  sleep 10
+  since=$(date -u +%FT%TZ)
+  {
+    echo
+    echo "## row 6: default deny, no DNS rule (Unmanaged template, dnsPolicy ClusterFirst)"
+    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    echo "nslookup github.com:"
+    kubectl -n "$NS" exec "$pod" -- sh -c 'nslookup github.com 2>&1 | head -6; echo "exit=$?"' | sed 's/^/  /' || true
+    reach "$pod" https://github.com https://pypi.org/simple/
+  } >>"$out"
+
+  # rows 3-5: default deny + DNS + ipBlock allowlist (applied to the same running Pod)
+  bash "$HERE/gen-allow-ipblock.sh" >"$RES/m5-allow-ipblock.yaml"
+  kubectl apply -f "$HERE/np-allow-dns.yaml" -f "$RES/m5-allow-ipblock.yaml"
+  sleep 15
+  {
+    echo
+    echo "## rows 3-5: default deny + DNS + ipBlock (GitHub web/git IPv4 from api.github.com/meta, 151.101.0.0/16), TCP 443"
+    echo "ipBlock entries: $(grep -c 'cidr:' "$RES/m5-allow-ipblock.yaml")"
+    reach "$pod" "${ALLOWED[@]}" "${DENIED[@]}" "$fo"
+  } >>"$out"
+  kubectl -n "$NS" delete sandboxclaim m5-egress --wait=false >/dev/null
+
+  echo "waiting 120 s for policy-action logs" >&2
+  sleep 120
+  {
+    echo
+    echo "## deny log (policy-action, disposition=deny, src namespace $NS, since $since)"
+    deny_log_counts "$since" || echo "  log query failed"
+  } >>"$out"
+  cat "$out"
+}
+
+case "$MODE" in
+  ipblock) run_ipblock ;;
+  *)
+    echo "usage: $0 ipblock" >&2
+    exit 2
+    ;;
+esac
