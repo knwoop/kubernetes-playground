@@ -97,3 +97,39 @@ log() {
   shift
   echo "$*" | tee -a "$f"
 }
+
+# claim_sandbox <ns> <claim>: name of the Sandbox bound to a SandboxClaim (empty if none yet).
+claim_sandbox() {
+  kubectl -n "$1" get sandboxclaim "$2" -o jsonpath='{.status.sandbox.name}' 2>/dev/null
+}
+
+# sandbox_pod <ns> <sandbox>: name of the Pod owned by a Sandbox (empty if none yet).
+sandbox_pod() {
+  kubectl -n "$1" get pods -o json 2>/dev/null | jq -r --arg s "$2" \
+    '[.items[] | select(any(.metadata.ownerReferences[]?; .kind == "Sandbox" and .name == $s))][0].metadata.name // empty'
+}
+
+# wait_claim_pod <ns> <claim> <timeout>: wait until the claim's Pod answers exec; print its name.
+wait_claim_pod() {
+  local ns="$1" claim="$2" timeout="$3" start sb pod
+  start=$(date +%s)
+  while (($(date +%s) - start < timeout)); do
+    sb=$(claim_sandbox "$ns" "$claim")
+    if [[ -n "$sb" ]]; then
+      pod=$(sandbox_pod "$ns" "$sb")
+      if [[ -n "$pod" ]] && kubectl -n "$ns" exec "$pod" -- sh -c 'echo start' >/dev/null 2>&1; then
+        echo "$pod"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  echo "timeout waiting for claim $ns/$claim" >&2
+  return 1
+}
+
+# envsubst_apply <file> '${A} ${B}': apply a manifest after substituting only the listed
+# variables, so shell snippets inside the manifest keep their own $vars.
+envsubst_apply() {
+  envsubst "$2" <"$1" | kubectl apply -f -
+}

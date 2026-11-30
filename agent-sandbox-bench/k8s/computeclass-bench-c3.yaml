@@ -1,0 +1,10 @@
+# Node-billed C3 nodes for measurements 3 (snapshot) and 4 (large repo).
+# whole-pod snapshots need a non-E2 family, and gVisor vs runc must run on the same family.
+apiVersion: cloud.google.com/v1
+kind: ComputeClass
+metadata:
+  name: bench-c3
+spec:
+  priorities:
+  - machineFamily: c3
+  whenUnsatisfiable: DoNotScaleUp

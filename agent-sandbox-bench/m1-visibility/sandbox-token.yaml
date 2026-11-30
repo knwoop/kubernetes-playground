@@ -1,0 +1,35 @@
+# The same Pod spec as a Sandbox: the secure-sandbox ValidatingAdmissionPolicy must deny it
+# because automountServiceAccountToken is not false.
+apiVersion: agents.x-k8s.io/v1beta1
+kind: Sandbox
+metadata:
+  name: probe-token
+  namespace: bench-m1
+spec:
+  podTemplate:
+    spec:
+      runtimeClassName: gvisor
+      serviceAccountName: probe-sa
+      automountServiceAccountToken: true
+      nodeSelector:
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+      - key: sandbox.gke.io/runtime
+        operator: Equal
+        value: gvisor
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: probe
+        image: curlimages/curl:8.11.1
+        command: ["sleep", "infinity"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits: {cpu: 250m, memory: 256Mi}
