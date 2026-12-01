@@ -1,0 +1,7 @@
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotManualTrigger
+metadata:
+  name: ${TRIGGER}
+  namespace: bench-m3
+spec:
+  targetPod: ${POD}

@@ -1,0 +1,52 @@
+# A sandbox on bench-c3 that keeps a random nonce only in process memory and prints
+# "<nonce> <counter>" every second. After a restore, the same nonce means memory came back
+# (the counter resumes from the snapshot point); a new nonce means a cold start.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: nonce
+  namespace: bench-m3
+spec:
+  podTemplate:
+    metadata:
+      labels: {bench/snapshot: "true"}
+    spec:
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      nodeSelector:
+        cloud.google.com/compute-class: bench-c3
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+      - key: sandbox.gke.io/runtime
+        operator: Equal
+        value: gvisor
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: nonce
+        image: curlimages/curl:8.11.1
+        command:
+        - sh
+        - -c
+        - |
+          n=$(od -An -N8 -tx8 /dev/urandom | tr -d ' '); i=0
+          while :; do echo "$n $i"; i=$((i+1)); sleep 1; done
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: "1", memory: 2Gi}
+          limits: {cpu: "1", memory: 2Gi}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: nonce
+  namespace: bench-m3
+spec:
+  replicas: 0
+  sandboxTemplateRef: {name: nonce}

@@ -1,0 +1,12 @@
+# Cluster-scoped: where Pod snapshots are written. federatedP4SA uses the GKE node service agent,
+# so the sandbox's own KSA needs no bucket access.
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotStorageConfig
+metadata:
+  name: bench-snapshots
+spec:
+  snapshotStorageConfig:
+    gcs:
+      bucket: ${BENCH_BUCKET}
+      path: bench/
+      tokenSource: federatedP4SA
