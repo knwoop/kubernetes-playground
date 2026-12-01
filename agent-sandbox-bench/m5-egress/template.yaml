@@ -89,3 +89,53 @@ metadata:
 spec:
   replicas: 0
   sandboxTemplateRef: {name: egress}
+---
+# egress-public-dns: like egress, but DNS goes to 8.8.8.8 / 1.1.1.1 (what the Managed default would inject),
+# to check that FQDN policy ignores answers from resolvers outside the cluster.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: egress-public-dns
+  namespace: bench-m5
+spec:
+  networkPolicyManagement: Unmanaged
+  podTemplate:
+    metadata:
+      labels: {bench/policy: custom, bench/dns: public}
+    spec:
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: [8.8.8.8, 1.1.1.1]
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      nodeSelector:
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+      - key: sandbox.gke.io/runtime
+        operator: Equal
+        value: gvisor
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: probe
+        image: curlimages/curl:8.11.1
+        command: ["sleep", "infinity"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits: {cpu: 250m, memory: 256Mi}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: egress-public-dns
+  namespace: bench-m5
+spec:
+  replicas: 0
+  sandboxTemplateRef: {name: egress-public-dns}
