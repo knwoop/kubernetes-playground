@@ -1,0 +1,13 @@
+# Log denied connections only (network policy logging, Dataplane V2).
+apiVersion: networking.gke.io/v1alpha1
+kind: NetworkLogging
+metadata:
+  name: default
+spec:
+  cluster:
+    allow:
+      log: false
+      delegate: false
+    deny:
+      log: true
+      delegate: false

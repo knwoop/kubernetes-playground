@@ -1,0 +1,91 @@
+# baseline: default Managed policy (public internet, DNS rewritten to 8.8.8.8 / 1.1.1.1).
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: baseline
+  namespace: bench-m5
+spec:
+  podTemplate:
+    metadata:
+      labels: {bench/policy: managed}
+    spec:
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      nodeSelector:
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+      - key: sandbox.gke.io/runtime
+        operator: Equal
+        value: gvisor
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: probe
+        image: curlimages/curl:8.11.1
+        command: ["sleep", "infinity"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits: {cpu: 250m, memory: 256Mi}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: baseline
+  namespace: bench-m5
+spec:
+  replicas: 0
+  sandboxTemplateRef: {name: baseline}
+---
+# egress: no controller policy; the NetworkPolicies in this directory decide. Cluster DNS kept.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: egress
+  namespace: bench-m5
+spec:
+  networkPolicyManagement: Unmanaged
+  podTemplate:
+    metadata:
+      labels: {bench/policy: custom}
+    spec:
+      dnsPolicy: ClusterFirst
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      nodeSelector:
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+      - key: sandbox.gke.io/runtime
+        operator: Equal
+        value: gvisor
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: probe
+        image: curlimages/curl:8.11.1
+        command: ["sleep", "infinity"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits: {cpu: 250m, memory: 256Mi}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: egress
+  namespace: bench-m5
+spec:
+  replicas: 0
+  sandboxTemplateRef: {name: egress}
