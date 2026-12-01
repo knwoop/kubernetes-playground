@@ -166,7 +166,8 @@ run_fqdn() {
     echo
     echo "## row 3: default deny + FQDN, DNS 8.8.8.8 / 1.1.1.1 (outside the cluster)"
     echo "resolv.conf: $(resolv_conf "$pod")"
-    reach "$pod" "${ALLOWED[@]}"
+    # Denied names too: without them this row cannot show whether the policy is enforced at all.
+    reach "$pod" "${ALLOWED[@]}" "${DENIED[@]}" "$fo"
   } >>"$out"
   kubectl -n "$NS" delete sandboxclaim m5-fqdn-public-dns --wait=false >/dev/null
 
