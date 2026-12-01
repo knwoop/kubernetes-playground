@@ -128,6 +128,8 @@ for i in $(seq 1 "$RUNS"); do
   fi
   kubectl -n "$NS" delete sandboxclaim "$c" --wait=true --timeout 300s >/dev/null || true
   kubectl -n "$NS" delete podsnapshotmanualtrigger "$t" --wait=false >/dev/null || true
+  # Snapshots are grouped by the sandbox name hash; drop this run's so a rerun cannot restore it.
+  kubectl -n "$NS" delete podsnapshots -l "gke-pod-snapshot-triggered-by=$t" --wait=true --timeout 300s >/dev/null || true
 done
 
 {
