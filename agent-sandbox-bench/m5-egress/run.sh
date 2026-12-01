@@ -155,7 +155,7 @@ run_fqdn() {
   {
     echo
     echo "## rows 1-2: default deny + FQDN, dnsPolicy ClusterFirst"
-    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    echo "resolv.conf: $(resolv_conf "$pod")"
     reach "$pod" "${ALLOWED[@]}" "${DENIED[@]}" "$fo"
   } >>"$out"
   kubectl -n "$NS" delete sandboxclaim m5-fqdn --wait=false >/dev/null
@@ -165,7 +165,7 @@ run_fqdn() {
   {
     echo
     echo "## row 3: default deny + FQDN, DNS 8.8.8.8 / 1.1.1.1 (outside the cluster)"
-    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    echo "resolv.conf: $(resolv_conf "$pod")"
     reach "$pod" "${ALLOWED[@]}"
   } >>"$out"
   kubectl -n "$NS" delete sandboxclaim m5-fqdn-public-dns --wait=false >/dev/null
