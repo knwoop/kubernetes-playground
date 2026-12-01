@@ -41,7 +41,8 @@ stop_pod() { # stop_pod <runtime> <name>
 }
 
 mem_mi() { # current memory of a Pod in Mi (kubectl top), empty if unknown
-  kubectl -n "$NS" top pod "$1" --no-headers 2>/dev/null | awk '{sub("Mi","",$3); print $3}'
+  # kubectl top is NotFound for the first minute of a new Pod; that must not end the script.
+  { kubectl -n "$NS" top pod "$1" --no-headers 2>/dev/null || true; } | awk '{sub("Mi","",$3); print $3}'
 }
 
 {
