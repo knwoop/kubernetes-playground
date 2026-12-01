@@ -3,7 +3,8 @@
 #   save    : PodSnapshotManualTrigger creation -> Triggered=Complete lastTransitionTime (s, API time)
 #             and -> PodSnapshot Ready observed (ms, local clock)
 #   restore : patch Sandbox operatingMode Running -> Sandbox Ready observed (ms)
-#             and -> the same nonce continuing its counter in the log (ms)
+#             and -> the same nonce in the log (ms). The counter resumes from the snapshot
+#             point, so it is lower than the value seen at suspend time.
 # RUNS (default 5), medians. If the storage config, policy or trigger is rejected, the error is
 # recorded and the remaining runs are skipped. Run setup-iam.sh first.
 set -euo pipefail
@@ -114,13 +115,13 @@ for i in $(seq 1 "$RUNS"); do
   read -r nonce2 c2 <<<"$first"
   restored=$(kubectl -n "$NS" get pod "$newpod" -o jsonpath='{.status.conditions[?(@.type=="PodRestored")].status}' 2>/dev/null || true)
   newnode=$(kubectl -n "$NS" get pod "$newpod" -o jsonpath='{.spec.nodeName}')
-  if [[ "$nonce2" == "$nonce" && "${c2:-}" =~ ^[0-9]+$ ]] && ((c2 >= last)); then
+  if [[ -n "$nonce2" && "$nonce2" == "$nonce" ]]; then
     restores_ready+=("$((r_ready - r0))")
     restores_nonce+=("$((r_nonce - r0))")
-    echo "restore: restored (same nonce, counter $c2 continues from $last); Sandbox Ready after $((r_ready - r0)) ms; nonce seen after $((r_nonce - r0)) ms; pod=$newpod node=$newnode PodRestored=${restored:-absent}" >>"$OUT"
+    echo "restore: restored (same nonce, counter resumed at $c2; $last at suspend); Sandbox Ready after $((r_ready - r0)) ms; nonce seen after $((r_nonce - r0)) ms; pod=$newpod node=$newnode PodRestored=${restored:-absent}" >>"$OUT"
   else
     {
-      echo "restore: cold (nonce ${nonce2:-none} counter ${c2:-none}, expected $nonce >= $last); Sandbox Ready after $((r_ready - r0)) ms; pod=$newpod node=$newnode PodRestored=${restored:-absent}"
+      echo "restore: cold (nonce ${nonce2:-none} counter ${c2:-none}, expected $nonce); Sandbox Ready after $((r_ready - r0)) ms; pod=$newpod node=$newnode PodRestored=${restored:-absent}"
       echo "new node labels: $(kubectl get node "$newnode" -o json | jq -r '.metadata.labels | to_entries
         | map(select(.key | test("machine-family|instance-type|cpu|platform"))) | map("\(.key)=\(.value)") | join(" ")')"
     } >>"$OUT"
