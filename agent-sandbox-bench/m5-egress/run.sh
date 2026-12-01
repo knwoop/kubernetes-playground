@@ -43,11 +43,14 @@ reach() { # reach <pod> <url>...
   kubectl -n "$NS" exec -i "$pod" -- sh -s -- "$@" <"$HERE/reach.sh"
 }
 
+# resolv.conf on one line, with the project ID masked out of the search domains.
+resolv_conf() { kubectl -n "$NS" exec "$1" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ' | sed "s/$GCP_PROJECT_ID/<project>/g"; }
+
 deny_log_counts() { # deny_log_counts <since RFC3339>
   gcloud logging read --project "$GCP_PROJECT_ID" --freshness 1h --format json \
     "logName=\"projects/$GCP_PROJECT_ID/logs/policy-action\" AND jsonPayload.disposition=\"deny\" AND jsonPayload.src.pod_namespace=\"$NS\" AND timestamp>=\"$1\"" |
-    jq -r 'group_by("\(.jsonPayload.dest.ip):\(.jsonPayload.dest.port)/\(.jsonPayload.connection.protocol)")
-      | map("  \(.[0].jsonPayload.dest.ip):\(.[0].jsonPayload.dest.port) \(.[0].jsonPayload.connection.protocol) deny_entries=\(length)") | .[]'
+    jq -r 'map(.jsonPayload.connection) | group_by("\(.dest_ip):\(.dest_port)/\(.protocol)")
+      | map("  \(.[0].dest_ip):\(.[0].dest_port) \(.[0].protocol) deny_entries=\(length)") | .[]'
 }
 
 setup() {
@@ -72,7 +75,7 @@ run_ipblock() {
   {
     echo
     echo "## rows 1-2: baseline (Managed default policy)"
-    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    echo "resolv.conf: $(resolv_conf "$pod")"
     reach "$pod" "${ALLOWED[@]}" "${DENIED[@]}" "$fo"
   } >>"$out"
   kubectl -n "$NS" delete sandboxclaim m5-baseline --wait=false >/dev/null
@@ -86,7 +89,7 @@ run_ipblock() {
   {
     echo
     echo "## row 6: default deny, no DNS rule (Unmanaged template, dnsPolicy ClusterFirst)"
-    echo "resolv.conf: $(kubectl -n "$NS" exec "$pod" -- cat /etc/resolv.conf | grep -v '^#' | tr '\n' ' ')"
+    echo "resolv.conf: $(resolv_conf "$pod")"
     echo "nslookup github.com:"
     kubectl -n "$NS" exec "$pod" -- sh -c 'nslookup github.com 2>&1 | head -6; echo "exit=$?"' | sed 's/^/  /' || true
     reach "$pod" https://github.com https://pypi.org/simple/
